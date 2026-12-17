@@ -1,5 +1,6 @@
 package io.github.t3wv.nfse.utils;
 
+import java.util.Arrays;
 import io.github.t3wv.nfse.NFSeConfig;
 import io.github.t3wv.nfse.NFSeLogger;
 import org.w3c.dom.Document;
@@ -42,8 +43,10 @@ public class NFSeAssinaturaDigital implements NFSeLogger {
 
     private static final String C14N_TRANSFORM_METHOD = "http://www.w3.org/TR/2001/REC-xml-c14n-20010315";
     private static final String[] ELEMENTOS_ASSINAVEIS = new String[]{"infDPS", "infNFSe", "infPedRegEvt", "RPS", "Detalhe"};
-    private static final Set<String> TRANSFORMS_PERMITIDOS = Set.of(Transform.ENVELOPED, CanonicalizationMethod.INCLUSIVE, CanonicalizationMethod.INCLUSIVE_WITH_COMMENTS, CanonicalizationMethod.EXCLUSIVE, CanonicalizationMethod.EXCLUSIVE_WITH_COMMENTS);
-    private static final Set<String> DIGESTS_PERMITIDOS = Set.of(DigestMethod.SHA1, DigestMethod.SHA256);
+    private static final Set<String> TRANSFORMS_PERMITIDOS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(Transform.ENVELOPED, CanonicalizationMethod.INCLUSIVE, CanonicalizationMethod.INCLUSIVE_WITH_COMMENTS, CanonicalizationMethod.EXCLUSIVE, CanonicalizationMethod.EXCLUSIVE_WITH_COMMENTS)));
+    private static final Set<String> DIGESTS_PERMITIDOS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(DigestMethod.SHA1, DigestMethod.SHA256)));
+    // SignatureMethod.RSA_SHA256 so existe a partir do Java 11
+    private static final String RSA_SHA256 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
     private static final int TAMANHO_MINIMO_CHAVE_RSA = 2048;
     private boolean omitirDeclaracaoXML, usarIdComoReferencia;
     private final NFSeConfig config;
@@ -135,7 +138,7 @@ public class NFSeAssinaturaDigital implements NFSeLogger {
             return true;
         }
         for (Node filho = raiz.getFirstChild(); filho != null; filho = filho.getNextSibling()) {
-            if (filho instanceof Element elemento && id.equals(elemento.getAttributeNS(null, "Id"))) {
+            if (filho instanceof Element && id.equals(((Element) filho).getAttributeNS(null, "Id"))) {
                 return true;
             }
         }
@@ -148,9 +151,10 @@ public class NFSeAssinaturaDigital implements NFSeLogger {
      * coberta pela assinatura de quem a incluiu (a da Sefin sobre o infNFSe), que é conferida.
      */
     private static boolean isReferenciaAoDocumentoOriginal(final Document document, final Node assinatura) {
-        if (assinatura.getParentNode() == document.getDocumentElement() || !(assinatura instanceof Element elemento)) {
+        if (assinatura.getParentNode() == document.getDocumentElement() || !(assinatura instanceof Element)) {
             return false;
         }
+        final Element elemento = (Element) assinatura;
         final NodeList referencias = elemento.getElementsByTagNameNS(XMLSignature.XMLNS, "Reference");
         return referencias.getLength() == 1 && ((Element) referencias.item(0)).hasAttribute("URI")
                 && ((Element) referencias.item(0)).getAttribute("URI").isEmpty();
@@ -183,7 +187,8 @@ public class NFSeAssinaturaDigital implements NFSeLogger {
             throw new IllegalStateException("A assinatura deve ter uma unica referencia para um elemento do proprio XML.");
         }
         final Reference referencia = referencias.get(0);
-        for (final Transform transform : referencia.getTransforms()) {
+        for (final Object item : referencia.getTransforms()) {
+            final Transform transform = (Transform) item;
             if (!TRANSFORMS_PERMITIDOS.contains(transform.getAlgorithm())) {
                 throw new IllegalStateException("Transform nao permitido na assinatura: " + transform.getAlgorithm());
             }
@@ -271,13 +276,14 @@ public class NFSeAssinaturaDigital implements NFSeLogger {
     private static class NFSeKeySelector extends KeySelector {
         @Override
         public KeySelectorResult select(final KeyInfo keyInfo, final KeySelector.Purpose purpose, final AlgorithmMethod method, final XMLCryptoContext context) throws KeySelectorException {
-            for (final XMLStructure info : keyInfo.getContent()) {
-                if (info instanceof X509Data x509Data) {
-                    for (final Object certificado : x509Data.getContent()) {
-                        if (certificado instanceof X509Certificate x509Certificate) {
+            for (final Object info : keyInfo.getContent()) {
+                if (info instanceof X509Data) {
+                    for (final Object certificado : ((X509Data) info).getContent()) {
+                        if (certificado instanceof X509Certificate) {
+                            final X509Certificate x509Certificate = (X509Certificate) certificado;
                             if (this.algEquals(method.getAlgorithm(), x509Certificate.getPublicKey().getAlgorithm())) {
-                                if (x509Certificate.getPublicKey() instanceof RSAPublicKey chaveRSA && chaveRSA.getModulus().bitLength() < TAMANHO_MINIMO_CHAVE_RSA) {
-                                    throw new KeySelectorException("Chave RSA do certificado menor que %d bits.".formatted(TAMANHO_MINIMO_CHAVE_RSA));
+                                if (x509Certificate.getPublicKey() instanceof RSAPublicKey && ((RSAPublicKey) x509Certificate.getPublicKey()).getModulus().bitLength() < TAMANHO_MINIMO_CHAVE_RSA) {
+                                    throw new KeySelectorException(String.format("Chave RSA do certificado menor que %d bits.", TAMANHO_MINIMO_CHAVE_RSA));
                                 }
                                 return x509Certificate::getPublicKey;
                             }
@@ -289,7 +295,7 @@ public class NFSeAssinaturaDigital implements NFSeLogger {
         }
 
         private boolean algEquals(final String algURI, final String algName) {
-            return ((algName.equalsIgnoreCase("DSA") && algURI.equalsIgnoreCase(SignatureMethod.DSA_SHA1)) || (algName.equalsIgnoreCase("RSA") && (algURI.equalsIgnoreCase(SignatureMethod.RSA_SHA1) || algURI.equalsIgnoreCase(SignatureMethod.RSA_SHA256))));
+            return ((algName.equalsIgnoreCase("DSA") && algURI.equalsIgnoreCase(SignatureMethod.DSA_SHA1)) || (algName.equalsIgnoreCase("RSA") && (algURI.equalsIgnoreCase(SignatureMethod.RSA_SHA1) || algURI.equalsIgnoreCase(RSA_SHA256))));
         }
     }
 }

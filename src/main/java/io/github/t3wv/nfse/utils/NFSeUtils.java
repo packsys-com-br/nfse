@@ -1,5 +1,6 @@
 package io.github.t3wv.nfse.utils;
 
+import java.io.ByteArrayOutputStream;
 import io.github.t3wv.nfse.nacional.classes.nfsenacional.NFSeSefinNacionalDPS;
 import io.github.t3wv.nfse.nacional.classes.nfsenacional.NFSeSefinNacionalInfDPS;
 import io.github.t3wv.nfse.nacional.classes.nfsenacional.NFSeSefinNacionalInfPedReg;
@@ -127,7 +128,7 @@ public abstract class NFSeUtils {
      */
     public static String normalizarChaveAcessoNFSe(final String chaveAcesso) {
         //tira só separadores (inclusive espaço não separável): caractere inválido é recusado, não apagado
-        final var chave = StringUtils.defaultString(chaveAcesso)
+        final String chave = StringUtils.defaultString(chaveAcesso)
                 .replaceAll("[\\p{Z}\\p{Cf}\\s.\\-/]", "")
                 //o código do município abre a chave, então o prefixo só sai se vier um dígito depois dele:
                 //sem isso, "NFSe" + 49 posições viraria "E" + 49 e passaria como chave válida
@@ -241,7 +242,13 @@ public abstract class NFSeUtils {
         final byte[] conteudo = Base64.getDecoder().decode(nfseXmlGZipB64);//java 8
         // Le os bytes inteiros: as quebras de linha fazem parte do conteudo assinado (ex.: xDescServ)
         try (GZIPInputStream gis = new GZIPInputStream(new ByteArrayInputStream(conteudo))) {
-            return new String(gis.readAllBytes(), StandardCharsets.UTF_8);
+            final ByteArrayOutputStream saida = new ByteArrayOutputStream();
+            final byte[] buffer = new byte[8192];
+            int lidos;
+            while ((lidos = gis.read(buffer)) != -1) {
+                saida.write(buffer, 0, lidos);
+            }
+            return new String(saida.toByteArray(), StandardCharsets.UTF_8);
         }
     }
 }

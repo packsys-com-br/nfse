@@ -96,7 +96,8 @@ public class NFSeGeraDanfse {
             throw new IllegalArgumentException(MENSAGEM_NAO_E_NFSE);
         }
         try {
-            return new NFSePersister().read(NFSeSefinNacionalNFSe.class, xmlNfse);
+            // Sem modo estrito, como na consulta: uma NFS-e emitida no leiaute anterior a NT 009 continua legivel
+            return new NFSePersister(false).read(NFSeSefinNacionalNFSe.class, xmlNfse);
         } catch (final Exception e) {
             throw new IllegalArgumentException(MENSAGEM_XML_INVALIDO, e);
         }
@@ -164,7 +165,7 @@ public class NFSeGeraDanfse {
      */
     private static byte[] renderizar(final DanfseNota nota, final DanfseOpcoes opcoes) {
         try (final PDDocument documento = new PDDocument(); final ByteArrayOutputStream saida = new ByteArrayOutputStream()) {
-            final DanfseCanvas canvas = new DanfseCanvas(documento);
+            final DanfseCanvas canvas = new DanfseCanvas(documento, opcoes.getMargemSegurancaCm() == null ? 0f : opcoes.getMargemSegurancaCm());
             DanfseCabecalho.desenhar(canvas, nota);
             DanfseParticipantes.desenhar(canvas, nota);
 
@@ -172,7 +173,7 @@ public class NFSeGeraDanfse {
                     - DanfseTributos.altura(nota) - DanfseRodape.ALTURA_TITULO;
             final float largura = LARGURA - 2 * RECUO;
             final List<String> totais = DanfseRodape.linhas(canvas, DanfseRodape.totaisAproximados(nota));
-            List<String> descricao = DanfseServico.linhasDescricao(canvas, nota);
+            List<String> descricao = DanfseServico.linhasDescricao(canvas, nota, opcoes.isRemoverQuebrasDeLinhaDescricao());
             List<String> informacoes = DanfseRodape.linhas(canvas, DanfseRodape.informacoes(nota));
             while (DanfseServico.alturaDescricao(canvas, descricao.size()) + DanfseRodape.alturaInformacoes(canvas, informacoes.size() + totais.size()) > disponivel
                     && (descricao.size() > 1 || informacoes.size() > 1)) {

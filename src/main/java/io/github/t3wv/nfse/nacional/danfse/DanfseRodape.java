@@ -1,9 +1,13 @@
 package io.github.t3wv.nfse.nacional.danfse;
 
+import java.util.stream.Collectors;
+import io.github.t3wv.nfse.nacional.classes.nfsenacional.NFSeSefinNacionalInfoIBSCBSImovelUnidade;
+import io.github.t3wv.nfse.nacional.classes.nfsenacional.NFSeSefinNacionalInfoIBSCBSInfoImovel;
 import org.apache.pdfbox.pdmodel.common.PDRectangle;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import static io.github.t3wv.nfse.nacional.danfse.DanfseCanvas.Alinhamento.ESQUERDA;
 import static io.github.t3wv.nfse.nacional.danfse.DanfseCanvas.CM;
@@ -69,7 +73,7 @@ final class DanfseRodape {
         final NFSeSefinNacionalAtvEvento evento = servico == null ? null : servico.getEvento();
         final NFSeSefinNacionalInfoIBSCBSInfoImovel imovel = nota.ibsCbsDps() == null ? null : nota.ibsCbsDps().getImovel();
         final String inscricaoObra = obra == null ? null : obra.getInscricaoImobiliariaFiscal();
-        final String inscricaoImobiliaria = DanfseFormatador.texto(inscricaoObra).isEmpty() && imovel != null ? imovel.getInscImobFisc() : inscricaoObra;
+        final String inscricaoImobiliaria = DanfseFormatador.texto(inscricaoObra).isEmpty() ? inscricoesDoImovel(imovel) : inscricaoObra;
 
         final List<String> partes = new ArrayList<>();
         adicionar(partes, "Inf. Cont.: ", complemento == null ? null : complemento.getInformacoesComplementares());
@@ -84,6 +88,25 @@ final class DanfseRodape {
                 : DanfseFormatador.juntar(", ", complemento.getItensPedido().toArray(new String[0])));
         adicionar(partes, "Inf. A. T. Mun.: ", nota.inf().getInformacoesUsoAdministracaoTributaria());
         return DanfseFormatador.limitar(String.join(SEPARADOR, partes), 2000);
+    }
+
+    /**
+     * Inscrições imobiliárias das unidades do imóvel (gUnidImob, NT 009), separadas por vírgula; null se não houver.
+     */
+    private static String inscricoesDoImovel(final NFSeSefinNacionalInfoIBSCBSInfoImovel imovel) {
+        if (imovel == null) {
+            return null;
+        }
+        if (imovel.getgUnidImob() == null) {
+            // NFS-e do leiaute 1.01: inscImobFisc direto no imovel
+            return imovel.getInscImobFiscLeiaute101();
+        }
+        final List<String> inscricoes = imovel.getgUnidImob().stream()
+                .filter(Objects::nonNull)
+                .map(NFSeSefinNacionalInfoIBSCBSImovelUnidade::getInscImobFisc)
+                .filter(inscricao -> !DanfseFormatador.texto(inscricao).isEmpty())
+                .collect(Collectors.toList());
+        return inscricoes.isEmpty() ? null : String.join(", ", inscricoes);
     }
 
     private static void adicionar(final List<String> partes, final String titulo, final String valor) {
