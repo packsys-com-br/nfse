@@ -243,3 +243,7 @@ buildNumber.properties
 
 # Classes de testes de envio
 T3wTest.java
+
+# Relatórios HTML gerados pelo aplicar_patches_git_nfse.sh
+relatorios/
+__pycache__/
