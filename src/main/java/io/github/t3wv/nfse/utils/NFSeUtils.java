@@ -9,14 +9,13 @@ import io.github.t3wv.nfse.nacional.classes.nfsenacional.NFSeSefinNacionalInfoPr
 import io.github.t3wv.nfse.nacional.classes.nfsenacional.NFSeSefinNacionalPedRegEvt;
 import org.apache.commons.lang3.StringUtils;
 
-import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Locale;
 import java.util.zip.GZIPInputStream;
 
 public abstract class NFSeUtils {
@@ -112,8 +111,38 @@ public abstract class NFSeUtils {
     }
 
     /**
+     * Normaliza e valida a chave de acesso da NFS-e (50 posições).
+     *
+     * <p>A chave pode ter letras: o CNPJ alfanumérico entra na inscrição federal, e o release 3 da
+     * NT SE/CGNFS-e 009 troca o código aleatório de 9 dígitos pela série da DPS mais um código
+     * alfanumérico de 4 posições. Por isso a normalização tira só separadores (espaços, pontos,
+     * traços e barras) e o prefixo {@code NFS} ou {@code NFSe}, passa as letras para maiúsculas e
+     * recusa qualquer outro caractere. A posição das letras não é conferida: a NT 009 com o leiaute
+     * da chave do release 3 ainda não foi publicada, e uma chave válida da SEFIN não pode ser barrada
+     * aqui por um palpite.
+     *
+     * @param chaveAcesso chave de acesso, com ou sem separadores ou o prefixo {@code NFS}/{@code NFSe}
+     * @return a chave com 50 caracteres em {@code [0-9A-Z]}
+     * @throws IllegalArgumentException se a chave normalizada não tiver 50 letras ou dígitos
+     */
+    public static String normalizarChaveAcessoNFSe(final String chaveAcesso) {
+        //tira só separadores (inclusive espaço não separável): caractere inválido é recusado, não apagado
+        final var chave = StringUtils.defaultString(chaveAcesso)
+                .replaceAll("[\\p{Z}\\p{Cf}\\s.\\-/]", "")
+                //o código do município abre a chave, então o prefixo só sai se vier um dígito depois dele:
+                //sem isso, "NFSe" + 49 posições viraria "E" + 49 e passaria como chave válida
+                .replaceFirst("(?i)^NFSE?(?=[0-9][0-9A-Za-z]{49}$)", "");
+        //confere antes de passar para maiúsculas (toUpperCase transforma ß em SS e ı em I). Não confere
+        //posição: a NT 009 com o leiaute da chave do release 3 ainda não saiu, e a chave vem da SEFIN
+        if (!chave.matches("[0-9A-Za-z]{50}")) {
+            throw new IllegalArgumentException("Chave de acesso da NFSe deve conter exatamente 50 letras ou dígitos!");
+        }
+        return chave.toUpperCase(Locale.ROOT);
+    }
+
+    /**
      * Gera o ID do Pedido de Registro de Evento conforme o layout definido na especificação técnica
-     * "PRE" + Chave de Acesso da NFSe (44) + Código do Evento (6) + Número do Pedido de Registro do Evento (3)
+     * "PRE" + Chave de Acesso da NFSe (50) + Código do Evento (6)
      *
      * @param evento Evento para geração do ID
      * @return ID do Pedido de Registro de Evento conforme o layout definido
@@ -154,7 +183,8 @@ public abstract class NFSeUtils {
         final String codigoMunicipioEmissao = infDps.getCodigoMunicipioEmissao();
         assert codigoMunicipioEmissao != null : "Código do município de emissão não pode ser nulo para geração do ID da DPS";
         final int serie = Integer.parseInt(infDps.getSerie());
-        assert serie > 0 && serie <= 99999 : "Série do DPS deve estar entre 1 e 99999 para geração do ID";
+        // TSSerieDPS (XSD de 20/10/2026): [0-9]{1,4}|[0-8][0-9]{4}, ou seja, até 89999
+        assert serie > 0 && serie <= 89999 : "Série do DPS deve estar entre 1 e 89999 para geração do ID";
         final long numeroDPS = infDps.getNumeroDPS();
         assert numeroDPS > 0 && numeroDPS <= 999999999999999L : "Numero do DPS deve estar entre 1 e 999999999999999 para geração do ID";
 
@@ -200,7 +230,8 @@ public abstract class NFSeUtils {
     }
 
     /**
-     * Decodifica o XML da NFSe que esta compactado em GZip e codificado em Base64.
+     * Decodifica o XML da NFSe que esta compactado em GZip e codificado em Base64, sem alterar o conteudo (as quebras de linha
+     * sao mantidas, para nao invalidar as assinaturas).
      *
      * @param nfseXmlGZipB64 XML da NFSe compactado em GZip e codificado em Base64.
      * @return XML da NFSe decodificado.
@@ -208,15 +239,9 @@ public abstract class NFSeUtils {
      */
     public static String decodeXmlGZipB64(String nfseXmlGZipB64) throws IOException {
         final byte[] conteudo = Base64.getDecoder().decode(nfseXmlGZipB64);//java 8
+        // Le os bytes inteiros: as quebras de linha fazem parte do conteudo assinado (ex.: xDescServ)
         try (GZIPInputStream gis = new GZIPInputStream(new ByteArrayInputStream(conteudo))) {
-            try (BufferedReader bf = new BufferedReader(new InputStreamReader(gis, StandardCharsets.UTF_8))) {
-                StringBuilder outStr = new StringBuilder();
-                String line;
-                while ((line = bf.readLine()) != null) {
-                    outStr.append(line);
-                }
-                return outStr.toString();
-            }
+            return new String(gis.readAllBytes(), StandardCharsets.UTF_8);
         }
     }
 }

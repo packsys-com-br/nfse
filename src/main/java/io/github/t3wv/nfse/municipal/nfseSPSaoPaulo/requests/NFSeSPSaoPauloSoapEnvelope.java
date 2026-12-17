@@ -21,7 +21,11 @@ public class NFSeSPSaoPauloSoapEnvelope <T> {
     }
 
     public T getResponse() throws Exception {
-        return body != null ? body.getContent() : null;
+        final T content = body != null ? body.getContent() : null;
+        if (content == null) {
+            throw new Exception("Resposta SOAP sem conteúdo esperado (possível SOAP Fault ou resposta inesperada)!");
+        }
+        return content;
     }
 
     @Root(name = "Body", strict = false)
@@ -57,7 +61,7 @@ public class NFSeSPSaoPauloSoapEnvelope <T> {
         private String retornoXml;
 
         public NFSeSPSaoPauloRetornoEnvioLoteRPS getRetornoXML() throws Exception {
-            return new NFSePersister().read(NFSeSPSaoPauloRetornoEnvioLoteRPS.class, retornoXml);
+            return new NFSePersister(false).read(NFSeSPSaoPauloRetornoEnvioLoteRPS.class, retornoXml);
         }
     }
 
@@ -66,7 +70,7 @@ public class NFSeSPSaoPauloSoapEnvelope <T> {
         private String retornoXml;
 
         public NFSeSPSaoPauloRetornoConsultaNFe getRetornoXML() throws Exception {
-            return new NFSePersister().read(NFSeSPSaoPauloRetornoConsultaNFe.class, retornoXml);
+            return new NFSePersister(false).read(NFSeSPSaoPauloRetornoConsultaNFe.class, retornoXml);
         }
     }
 
@@ -75,7 +79,7 @@ public class NFSeSPSaoPauloSoapEnvelope <T> {
         private String retornoXml;
 
         public NFSeSPSaoPauloRetornoCancelamentoNFe getRetornoXML() throws Exception {
-            return new NFSePersister().read(NFSeSPSaoPauloRetornoCancelamentoNFe.class, retornoXml);
+            return new NFSePersister(false).read(NFSeSPSaoPauloRetornoCancelamentoNFe.class, retornoXml);
         }
     }
 

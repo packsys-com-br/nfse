@@ -35,7 +35,7 @@ public class WSLoteNFe implements NFSeLogger {
             throw new Exception(String.format("Request de RPS de teste retornou erro '%d'!", responseCode));
         } else {
             this.getLogger().info("RPS de teste enviado com sucesso: {}", responseBody);
-            return (NFSeSPSaoPauloRetornoEnvioLoteRPS) new NFSePersister().read(NFSeSPSaoPauloSoapEnvelope.class, response.body()).getResponse();
+            return (NFSeSPSaoPauloRetornoEnvioLoteRPS) new NFSePersister(false).read(NFSeSPSaoPauloSoapEnvelope.class, response.body()).getResponse();
         }
     }
 
@@ -51,7 +51,7 @@ public class WSLoteNFe implements NFSeLogger {
             throw new Exception(String.format("Request de envio de RPS retornou erro '%d'!", responseCode));
         } else {
             this.getLogger().info("RPS enviado com sucesso: {}", responseBody);
-            return (NFSeSPSaoPauloRetornoEnvioLoteRPS) new NFSePersister().read(NFSeSPSaoPauloSoapEnvelope.class, response.body()).getResponse();
+            return (NFSeSPSaoPauloRetornoEnvioLoteRPS) new NFSePersister(false).read(NFSeSPSaoPauloSoapEnvelope.class, response.body()).getResponse();
         }
     }
 
@@ -67,7 +67,7 @@ public class WSLoteNFe implements NFSeLogger {
             throw new Exception(String.format("Request de consulta de NFe retornou erro '%d'!", responseCode));
         } else {
             this.getLogger().info("Consulta de NFe realizada com sucesso: {}", responseBody);
-            return (NFSeSPSaoPauloRetornoConsultaNFe) new NFSePersister().read(NFSeSPSaoPauloSoapEnvelope.class, response.body()).getResponse();
+            return (NFSeSPSaoPauloRetornoConsultaNFe) new NFSePersister(false).read(NFSeSPSaoPauloSoapEnvelope.class, response.body()).getResponse();
         }
     }
 
@@ -88,7 +88,7 @@ public class WSLoteNFe implements NFSeLogger {
             throw new Exception(String.format("Request de consulta de NFe retornou erro '%d'!", responseCode));
         } else {
             this.getLogger().info("Pedido de cancelamento de NFe enviado com sucesso: {}", responseBody);
-            return (NFSeSPSaoPauloRetornoCancelamentoNFe) new NFSePersister().read(NFSeSPSaoPauloSoapEnvelope.class, response.body()).getResponse();
+            return (NFSeSPSaoPauloRetornoCancelamentoNFe) new NFSePersister(false).read(NFSeSPSaoPauloSoapEnvelope.class, response.body()).getResponse();
         }
     }
 }
