@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Gera o relatório HTML do aplicar_patches_git_nfse.sh.
+"""Gera o relatório HTML do aplicar_patches_git_nfe.sh.
 
 Chamado pelo próprio script ao final da execução (finish_relatorio), com:
   --modo         sincronizacao | cronograma
   --log          tudo o que apareceu no terminal (com as cores ANSI)
   --json         dados estruturados do cronograma/NTs (só no modo cronograma)
-  --diferencas   diferenças entre versões (diferencas_versoes.py), nos dois modos
+  --diferencas   diferenças entre versões (diferencas_versoes_nfe.py), nos dois modos
   --java         versões do Java da máquina e dos servidores (java_servidores.py), nos dois modos
+  --maven        Maven da máquina, da biblioteca e dos projetos (maven_projetos.py), nos dois modos
   --saida        arquivo HTML a gerar
   --codigo-saida código de saída do script (diferente de 0 = terminou com erro)
 
@@ -22,7 +23,7 @@ import os
 import re
 import subprocess
 
-GITHUB_REPO = "https://github.com/t3wv/nfse"
+GITHUB_REPO = "https://github.com/fincatto/nfe"
 MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto",
          "setembro", "outubro", "novembro", "dezembro"]
 ANSI = re.compile(r"\x1b\[([0-9;]*)m")
@@ -289,7 +290,7 @@ def resumo_sincronizacao(linhas):
         return m.group(1).strip() if m else None
 
     local = busca(r"Versão local \(pom\.xml\):\s*(\S+)")
-    ultima = busca(r"Última versão publicada \(t3wv/nfse\):\s*(\S+)")
+    ultima = busca(r"Última versão publicada \(fincatto/nfe\):\s*(\S+)")
     if local:
         cor = "ok" if "Você está na última versão" in txt else (
             "aviso" if "Existe uma versão mais recente" in txt else "info")
@@ -297,14 +298,14 @@ def resumo_sincronizacao(linhas):
                       "Na última versão" if cor == "ok" else
                       "Há versão nova disponível" if cor == "aviso" else ""))
     if ultima:
-        cards.append(("Última versão publicada", ultima, "info", "t3wv/nfse"))
+        cards.append(("Última versão publicada", ultima, "info", "fincatto/nfe"))
     prs = busca(r"Pull Requests abertos em [^:]+:\s*(\S+)")
     if prs:
         cards.append(("Pull Requests abertos", prs.replace("nenhum", "0"), "info", "no repositório original"))
-    pom = re.search(r"java\.version=([^,]+), maven\.test\.skip=(\S+?)\s", txt)
+    pom = re.search(r"java\.version=([^,]+), xmlsec\.version=(\S+?)\s", txt)
     if pom:
         cor = "ok" if "(OK" in txt[pom.end():pom.end() + 20] else "aviso"
-        cards.append(("Java (pom.xml)", pom.group(1), cor, f"maven.test.skip={pom.group(2)}"))
+        cards.append(("Java / xmlsec (pom.xml)", f"{pom.group(1)} / {pom.group(2)}", cor, ""))
     fork = re.search(r"Seu fork no GitHub \(origin/([^)]+)\) (está sincronizado|está \d+ commit\(s\) ATRÁS|tem \d+ commit)", txt)
     if fork:
         estado = fork.group(2)
@@ -348,17 +349,17 @@ def html_nt(nt):
     tipos = " ".join(s["tipo"] for s in nt["situacoes"])
     busca = " ".join([nt["nome"], nt["assunto"], " ".join(s["texto"] for s in nt["situacoes"])])
     return f'''
-<article class="item item-nt" data-tipo="nt" data-docs="{"NFS-e Via" if nt.get("via") else "NFS-e"}" data-situacoes="{esc(tipos)}"
+<article class="item item-nt" data-tipo="nt" data-docs="NF-e|NFC-e" data-situacoes="{esc(tipos)}"
          data-busca="{esc(busca.lower())}">
   <div class="item-data">{data_br(nt["data"])}</div>
   <div class="item-corpo">
-    <div class="item-titulo"><span class="tag tag-nt">Nota Técnica</span>
+    <div class="item-titulo"><span class="tag tag-nt">{"NT Conjunta" if nt["conjunta"] else "Nota Técnica"}</span>
       <strong>{esc(nt["nome"])}</strong></div>
     <p class="assunto">{esc(nt["assunto"])}</p>
     <div class="pills">{pills}</div>
     <div class="links">
       <a class="link-btn" href="{esc(nt["download"])}" target="_blank" rel="noopener">⬇ PDF da NT</a>
-      <a class="link-btn secundario" href="{esc(nt["pagina"])}" target="_blank" rel="noopener">Portal da NFS-e</a>
+      <a class="link-btn secundario" href="{esc(nt["pagina"])}" target="_blank" rel="noopener">Portal da NF-e</a>
     </div>{html_salvar_como(nt.get("salvar_como"))}
   </div>
 </article>'''
@@ -429,7 +430,7 @@ def html_cronograma(dados):
                 contagem[s["tipo"]] += 1
     proximo = next((e for e in sorted(eventos, key=lambda e: e["data"]) if e["dias"] >= 0), None)
     cards = [
-        ("Notas Técnicas (últimos %d meses)" % dados["meses"], str(len(nts)), "info", "Portal Nacional da NFS-e"),
+        ("Notas Técnicas (últimos %d meses)" % dados["meses"], str(len(nts)), "info", "Portal Nacional da NF-e"),
         ("Citadas na sua branch", str(contagem["branch"]), "ok", "pelo número da NT nos commits"),
         ("No upstream / em PR", f'{contagem["upstream"]} / {contagem["pr"]}', "aviso", "ainda não na sua branch"),
         ("Não citadas", str(contagem["nao_citada"]), "erro" if contagem["nao_citada"] else "ok",
@@ -462,13 +463,13 @@ def html_cronograma(dados):
     if not futuros:
         futuros.append(f'<p class="vazio">Nenhuma data a partir de {ano + 1}.</p>')
 
-    documentos = sorted({doc_base(it["nome"]) for ev in eventos for it in ev["itens"]} | {"NFS-e"} | {"NFS-e Via" for nt in nts if nt.get("via")},
+    documentos = sorted({doc_base(it["nome"]) for ev in eventos for it in ev["itens"]} | {"NF-e", "NFC-e"},
                         key=str.lower)
     opcoes_doc = "".join(f'<option value="{esc(d)}">{esc(d)}</option>' for d in documentos)
 
     filtros = f'''
 <div class="filtros no-print" id="filtros">
-  <input type="search" id="f-busca" placeholder="Buscar (ex.: 009, DANFSe, split payment...)">
+  <input type="search" id="f-busca" placeholder="Buscar (ex.: 2026.008, NFS-e, split payment...)">
   <select id="f-tipo">
     <option value="">NTs e cronograma</option>
     <option value="nt">Só Notas Técnicas</option>
@@ -492,9 +493,9 @@ def html_cronograma(dados):
 {avisos}
 {filtros}
 {secao_abre("linha-do-tempo", f"Notas Técnicas e cronograma de {ano}")}
-<p class="nota">NTs da NFS-e com revisão nos últimos {dados["meses"]} meses e datas do cronograma da
+<p class="nota">NTs da NF-e/NFC-e com revisão nos últimos {dados["meses"]} meses e datas do cronograma da
 Reforma Tributária, da mais antiga para a mais recente. Fontes:
-<a href="{esc(dados["nt_url"])}" target="_blank" rel="noopener">Portal Nacional da NFS-e</a> e
+<a href="{esc(dados["nt_url"])}" target="_blank" rel="noopener">Portal Nacional da NF-e</a> e
 <a href="{esc(dados["crono_url"])}" target="_blank" rel="noopener">cronograma da Receita Federal</a>.</p>
 {"".join(tempo) or '<p class="vazio">Nada para exibir.</p>'}
 </section>
@@ -514,7 +515,7 @@ Reforma Tributária, da mais antiga para a mais recente. Fontes:
 
 # ------------------------------------------------- diferenças entre versões (os dois modos)
 def ler_diferencas(caminho):
-    """Comparações gravadas pelo diferencas_versoes.py (lista vazia se não houver)."""
+    """Comparações gravadas pelo diferencas_versoes_nfe.py (lista vazia se não houver)."""
     if not caminho or not os.path.exists(caminho):
         return []
     try:
@@ -560,7 +561,7 @@ def html_diferencas(c, id_secao):
         ("Commits / Pull Requests", f'{r["commits"]} / {r["prs"]}', "info", f'{r["autores"]} autor(es)'),
         ("Notas Técnicas", str(len(nts)), "aviso" if qtd_nt["atualizada"] or qtd_nt["nova"] else "ok",
          f'{qtd_nt["atualizada"]} atualizada(s), {qtd_nt["nova"]} nova(s), {qtd_nt["ajuste"]} com ajustes'),
-        ("Schemas (XSD)", str(len(schemas_mud)), "aviso" if schemas_mud else "ok", "pacotes alterados"),
+        ("Schemas (XSD) em uso", str(len(schemas_mud)), "aviso" if schemas_mud else "ok", "pacotes alterados"),
         ("Dependências", str(len(c["dependencias"])), "aviso" if c["dependencias"] else "ok", "alterações no pom.xml"),
         ("Possíveis quebras", str(quebras), "erro" if quebras else "ok", "classes e métodos públicos"),
     ]
@@ -572,7 +573,7 @@ def html_diferencas(c, id_secao):
         return f'<span class="pill {pill.get(tipo, "")}">{esc(texto)}</span>'
 
     linhas_nt = [
-        "<tr>" + td(f'<strong>NT {esc(n["numero"])}</strong>', n["numero"], "nw")
+        "<tr>" + td(esc(n["doc"]), n["doc"], "nw") + td(f'<strong>NT {esc(n["numero"])}</strong>', n["numero"], "nw")
         + td(esc(n["antes"] or "—"), n["antes"], "nw") + td(esc(n["depois"] or "—"), n["depois"], "nw")
         + td(situacao(n["situacao"], n["tipo"]), n["tipo"])
         + td(", ".join(lk_pr(p) for p in n["prs"]) or " ".join(lk_commit(h) for h in n["commits"][:3])) + "</tr>"
@@ -611,29 +612,34 @@ def html_diferencas(c, id_secao):
                   if java["antes"] != java["depois"] else "")
     aviso_transitivas = ('<div class="status s-aviso">Dependência removida deixa de trazer também as bibliotecas '
                          'que vinham junto com ela (transitivas). Se um projeto consumidor usa alguma delas '
-                         'diretamente, declare-a no pom.xml dele.</div>'
+                         'diretamente, declare-a no pom.xml dele, como aconteceu com o commons-io e o JTA, que vinham '
+                         'com o Axis2.</div>'
                          if any(d["tipo"] == "removida" and d["escopo"] != "test" for d in c["dependencias"]) else "")
     novas_pastas = (f'<p class="sub-texto">Pacotes de schemas adicionados ao projeto no intervalo: '
                     f'{esc(", ".join(c["schemas_pastas_novas"]))}.</p>' if c.get("schemas_pastas_novas") else "")
+    axis2 = (f' {api["classes_geradas_axis2"]} das classes removidas são stubs gerados pelo Axis2 '
+             f'(<code>*Stub</code>, <code>*CallbackHandler</code>), raramente usados direto pelos projetos.'
+             if api.get("classes_geradas_axis2") else "")
     areas = " · ".join(f'{esc(a["area"])} <strong>{a["commits"]}</strong>' for a in c["areas"])
 
     return f'''{secao_abre(id_secao, c["titulo"])}
 <p class="nota">O que mudou na biblioteca oficial entre a versão <strong>{esc(de)}</strong>
 ({esc(data_br(c["de"]["data"]))}) e a <strong>{esc(para)}</strong> ({esc(data_br(c["para"]["data"]))}):
-{esc(c["rotulo"])}. Compara as tags do upstream; as adaptações do fork ao Java 8 não
-entram aqui.</p>
+{esc(c["rotulo"])}. Compara as tags do upstream; os ajustes do fork (Java 8, xmlsec, métodos com proxy) são
+reaplicados pelo script e não entram aqui.</p>
 {html_cards(cards)}
 <p class="sub-texto">Commits por área: {areas or "—"}{(" · src/main: " + esc(r["arquivos_src_main"])) if r["arquivos_src_main"] else ""}</p>
 <div class="sub"><h3>Notas Técnicas</h3>
 <p class="nota">NTs citadas nas mensagens dos commits do intervalo. <strong>Atualizada</strong>: a versão citada
 antes ({esc(de)}) foi substituída por uma mais nova; <strong>nova</strong>: ainda não era citada na {esc(de)};
-<strong>ajustes</strong>: correções sem versão nova citada.
+<strong>ajustes</strong>: correções sem versão nova citada. NF-e, CT-e e MDF-e usam a mesma numeração de NT:
+<strong>Não identificado</strong> quer dizer que a mensagem não diz o documento e o commit altera mais de um.
 Uma NT implementada sem o número na mensagem não aparece.</p>
-{tabela(th("NT") + th(f"Citada até a {de}") + th(f"Citada na {para}") + th("Situação") + th("PRs"), linhas_nt)}
+{tabela(th("Documento") + th("NT") + th(f"Citada até a {de}") + th(f"Citada na {para}") + th("Situação") + th("PRs"), linhas_nt)}
 </div>
-<div class="sub"><h3>Pacotes de schemas (XSD)</h3>
-<p class="nota">NFS-e Nacional: pasta do XSD com que o <code>WSSefinNFSe</code> valida a DPS; pacote substituído = a DPS
-passa a ser validada pelo leiaute novo. Municípios: pacote mais novo incluído na biblioteca.</p>
+<div class="sub"><h3>Pacotes de schemas (XSD) usados na validação</h3>
+<p class="nota">Pastas de <code>schemas/</code> usadas pelo <code>DFXMLValidador</code>. Pacote substituído = os XMLs
+passam a ser validados pelo leiaute da NT nova.</p>
 {tabela(th("Documento") + th(f"Na {de}") + th(f"Na {para}") + th("Situação") + th("Commit que trouxe o pacote"), linhas_schema)}
 {novas_pastas}
 </div>
@@ -643,7 +649,7 @@ passa a ser validada pelo leiaute novo. Municípios: pacote mais novo incluído 
 </div>
 <div class="sub"><h3>Possíveis quebras de compatibilidade nos projetos consumidores</h3>
 <p class="nota">Classes públicas removidas ou movidas e métodos/construtores públicos removidos ou com assinatura
-alterada ({api["classes_novas"]} classe(s) nova(s) no intervalo). Levantamento automático pelo código-fonte:
+alterada ({api["classes_novas"]} classe(s) nova(s) no intervalo).{axis2} Levantamento automático pelo código-fonte:
 confirme compilando os projetos consumidores.</p>
 {recolhe(len(linhas_api), tabela(th("Classe / método") + th("Situação") + th(f"Como ficou na {para}"), linhas_api), "Mostrar a lista")}
 </div>
@@ -697,7 +703,7 @@ def html_java(d, id_secao="java"):
         instalados = ", ".join(f'{i["versao"]}' for i in s["instalados"]) or "nenhum encontrado"
         blocos.append(f'''<div class="sub"><h3>Servidor {esc(s["nome"])}</h3>
 <p class="sub-texto">Instalados: {esc(instalados)}</p>
-{tabela(th("Serviço") + th("Java em uso") + th("Situação") + th("Aplicações com a biblioteca (nfse)"), linhas)}
+{tabela(th("Serviço") + th("Java em uso") + th("Situação") + th("Aplicações com a biblioteca (nfe / NfeCore)"), linhas)}
 </div>''')
     return f'''{secao_abre(id_secao, d["titulo"])}
 <p class="nota">O fork compila para Java {d["java_fork"]} (LOCAL_JAVA_VERSION): todo servidor que roda a biblioteca
@@ -708,6 +714,101 @@ Amazon Corretto da mesma versão principal.</p>
 <div class="sub"><h3>Esta máquina</h3>
 <p class="sub-texto">Últimas versões do Amazon Corretto: {ultimas}</p>
 {tabela(th("Versão") + th("Fornecedor") + th("Caminho") + th("Última do Corretto"), [locais] if locais else [])}
+</div>
+{"".join(blocos)}
+</section>'''
+
+
+def html_maven(d, id_secao="maven"):
+    """Maven (maven_projetos.py): esta máquina, plugins da biblioteca e projetos consumidores.
+    Igual no relatorio_html_nfe.py e no relatorio_html_nfse.py."""
+    cor_pill = {"ok": "p-ok", "aviso": "p-aviso", "erro": "p-erro", "info": ""}
+
+    def pills(sits):
+        return '<div class="pills">' + "".join(
+            f'<span class="pill {cor_pill.get(x["cor"], "")}">{esc(x["texto"])}</span> ' for x in sits) + "</div>"
+
+    def desat(p):
+        return p["ultima"] and p["versao"] and p["ultima"] != p["versao"] and \
+            [int(n) for n in re.findall(r"\d+", p["versao"])] < [int(n) for n in re.findall(r"\d+", p["ultima"])]
+
+    mvn, lib = d["maven"], d["biblioteca"]
+    artefato, upstream = d.get("artefato", "nfe"), d.get("upstream", "Fincatto")
+    mods = [m for pr in d["projetos"] for m in pr["modulos"]]
+    com_erro = sum(1 for m in mods if any(x["cor"] == "erro" for x in m["situacoes"]))
+    com_aviso = sum(1 for m in mods if any(x["cor"] == "aviso" for x in m["situacoes"]))
+    ultimas = " · ".join(f"Maven {esc(k)}: <strong>{esc(v)}</strong>" for k, v in d["ultimas"].items()) \
+        or "não consultadas (sem conexão?)"
+    cards = [
+        ("Maven desta máquina", mvn["versao"] or "?", "info", f'Java {mvn["java"] or "?"}'),
+        ("Maven mínimo da biblioteca", lib["maven_minimo"] or "?", "info", "prerequisites dos plugins"),
+        ("Módulos com erro", str(com_erro), "erro" if com_erro else "ok", "não compilam ou são incompatíveis"),
+        ("Módulos com aviso", str(com_aviso), "aviso" if com_aviso else "ok", f'{len(d["projetos"])} projeto(s)'),
+    ]
+    jar = lib["m2"]
+    jar_txt = (f'<code>{esc(jar["caminho"])}</code>: compilado para <strong>Java {esc(jar["java"] or "?")}</strong> '
+               f'(instalado em {esc(data_br(jar["data"]))})' if jar else
+               '<span class="pill p-aviso">ainda não está no ~/.m2: rode mvn clean install no fork</span>')
+    lin_lib = ["<tr>" + td(f'<strong>{esc(p["plugin"])}</strong>') + td(esc(p["versao"] or "—"))
+               + td(esc(p["ultima"] or "—") + (' <span class="pill p-aviso">nova</span>' if desat(p) else ""))
+               + td(esc(p["maven_minimo"] or "—")) + "</tr>" for p in lib["plugins"]]
+    comps = "".join(
+        f'<p class="sub-texto">Plugins {esc(c["de"].lstrip("v"))} → {esc(c["para"].lstrip("v"))}: '
+        + (", ".join(f'{esc(p["plugin"])} {esc(p["antes"] or "—")} → <strong>{esc(p["depois"] or "—")}</strong>'
+                     for p in c["plugins"]) or "nenhuma alteração") + "</p>" for c in lib["comparacoes"])
+    lin_ver = ["<tr>" + td(f'<strong>{esc(v["tag"].lstrip("v"))}</strong>') + td(esc(v["papel"]))
+               + td(f'<strong>{esc(v["maven_minimo"] or "?")}</strong>'
+                    + (f'<div class="sub-texto">{esc(v["definido_por"])}</div>' if v["definido_por"] else ""))
+               + td(esc(v["jdk_ci"] or "—"))
+               + td('<span class="pill p-ok">atende</span>' if v["atende"] else
+                    f'<span class="pill p-erro">precisa de {esc(v["maven_minimo"])}+</span>') + "</tr>"
+               for v in lib.get("versoes", [])]
+    bloco_versoes = ""
+    if lin_ver:
+        bloco_versoes = f'''<div class="sub"><h3>Maven mínimo por versão: branch anterior, atual e próxima atualização</h3>
+{pills(lib.get("conclusoes", []))}
+{tabela(th("Versão") + th("Branch") + th("Maven mínimo (plugin que exige)") + th(f"JDK da CI da {upstream}") + th(f'Maven desta máquina ({mvn["versao"] or "?"})'), lin_ver)}
+</div>'''
+    blocos = []
+    for pr in d["projetos"]:
+        linhas = []
+        for m in pr["modulos"]:
+            if m["packaging"] == "pom" and not m["lib"] and len(pr["modulos"]) > 1:
+                continue
+            plugins = ", ".join(f'{esc(p["plugin"])} {esc(p["versao"] or "(sem versão)")}'
+                                + (f' <span class="sub-texto">→ {esc(p["ultima"])}</span>' if desat(p) else "")
+                                for p in m["plugins"]) or "—"
+            lib_txt = "—"
+            if m["lib"]:
+                j = m["lib"].get("m2")
+                lib_txt = (f'<strong>{esc(m["lib"]["versao"])}</strong><div class="sub-texto">'
+                       + (f'~/.m2: Java {esc(j["java"] or "?")}' if j else "fora do ~/.m2") + "</div>")
+            linhas.append("<tr>" + td(f'<strong>{esc(m["modulo"])}</strong><div class="sub-texto">{esc(m["packaging"])}'
+                                      + (f' · parent {esc(m["parent"])}' if m["parent"] else "") + "</div>")
+                          + td(f'<strong>{esc(m["java"] or "?")}</strong><div class="sub-texto">{esc(m["java_fonte"])}</div>',
+                               m["java_major"] or 0)
+                          + td(lib_txt) + td(pills(m["situacoes"])) + td(f'<span class="sub-texto">{plugins}</span>') + "</tr>")
+        extra = f' · Maven Wrapper {esc(pr["wrapper"])}' if pr["wrapper"] else " · sem Maven Wrapper (usa o mvn da máquina)"
+        blocos.append(f'''<div class="sub"><h3>Projeto {esc(pr["nome"])}</h3>
+<p class="sub-texto"><code>{esc(pr["dir"])}</code> · branch {esc(pr["branch"] or "sem git")}{extra}</p>
+{tabela(th("Módulo") + th("Java de compilação", "numero") + th(f"Biblioteca {esc(artefato)}") + th("Situação") + th("Plugins"), linhas)}
+</div>''')
+    return f'''{secao_abre(id_secao, d["titulo"])}
+<p class="nota">Java de compilação = release/target do maven-compiler-plugin ou das propriedades maven.compiler.*
+(herdadas do parent quando ele está no projeto ou no ~/.m2). O Maven mínimo vem do &lt;prerequisites&gt; do pom de
+cada plugin. O upstream publica a biblioteca no Maven Central para Java {esc(d.get("java_upstream") or "?")}; o fork a instala no ~/.m2 para
+Java {esc(d["java_fork"])}: projetos para Java 8 precisam da versão do ~/.m2.</p>
+{html_cards(cards)}
+<div class="sub"><h3>Esta máquina</h3>
+<p class="sub-texto">Maven {esc(mvn["versao"] or "não encontrado")} com Java {esc(mvn["java"] or "?")}
+{f'· <code>{esc(mvn["home"])}</code>' if mvn["home"] else ""} · Últimas publicadas: {ultimas}</p>
+{pills(d["maven_situacoes"])}
+</div>
+{bloco_versoes}
+<div class="sub"><h3>Biblioteca (fork {esc(lib["versao"])}, java.version {esc(lib["java"])})</h3>
+<p class="sub-texto">{esc(artefato)} no ~/.m2: {jar_txt}</p>
+{tabela(th("Plugin") + th("Versão") + th("Última publicada") + th("Maven mínimo"), lin_lib)}
+{comps}
 </div>
 {"".join(blocos)}
 </section>'''
@@ -1000,8 +1101,9 @@ def main():
     ap.add_argument("--modo", default="sincronizacao")
     ap.add_argument("--log", required=True)
     ap.add_argument("--json", default="")
-    ap.add_argument("--diferencas", default="", help="JSON do diferencas_versoes.py (os dois modos)")
+    ap.add_argument("--diferencas", default="", help="JSON do diferencas_versoes_nfe.py (os dois modos)")
     ap.add_argument("--java", default="", help="JSON do java_servidores.py (os dois modos)")
+    ap.add_argument("--maven", default="", help="JSON do maven_projetos.py (os dois modos)")
     ap.add_argument("--saida", required=True)
     ap.add_argument("--codigo-saida", type=int, default=0)
     ap.add_argument("--em-andamento", action="store_true",
@@ -1022,13 +1124,14 @@ def main():
     # Diferenças entre versões: no lugar da seção do log de mesmo título (ou no fim, se não houver)
     comparacoes = ler_diferencas(a.diferencas)
     substituir = {c["titulo"]: html_diferencas(c, f"diferencas-{i}") for i, c in enumerate(comparacoes)}
-    if a.java and os.path.exists(a.java):
-        try:
-            with open(a.java, encoding="utf-8") as f:
-                dados_java = json.load(f)
-            substituir[dados_java["titulo"]] = html_java(dados_java)
-        except (OSError, ValueError, KeyError):
-            pass
+    for arq, gerar in ((a.java, html_java), (a.maven, html_maven)):
+        if arq and os.path.exists(arq):
+            try:
+                with open(arq, encoding="utf-8") as f:
+                    dados_secao = json.load(f)
+                substituir[dados_secao["titulo"]] = gerar(dados_secao)
+            except (OSError, ValueError, KeyError):
+                pass
 
     agora = datetime.datetime.now()
     branch = git("rev-parse", "--abbrev-ref", "HEAD")
@@ -1042,7 +1145,7 @@ def main():
                         + html_secoes_log(linhas, "secao", substituir) + "\n".join(substituir.values()))
         botao_filtro = '<button class="btn btn-claro" id="pdf-filtro" title="Exporta só o que está visível com os filtros atuais">⬇ PDF do filtro atual</button>' if dados else ""
     else:
-        titulo = "Sincronização do fork T3W NFS-e"
+        titulo = "Sincronização do fork Fincatto NF-e"
         conteudo = (html_cards(resumo_sincronizacao(linhas)) + html_secoes_log(linhas, "secao", substituir)
                     + "\n".join(substituir.values()))
         botao_filtro = ""
@@ -1060,7 +1163,7 @@ def main():
                      '(a posição da rolagem é mantida).</div></div>')
 
     titulo_doc = f"{titulo} - {agora.strftime('%d-%m-%Y %H%M')}"
-    comando = "./aplicar_patches_git_nfse.sh" + (" --cronograma" if a.modo == "cronograma" else "")
+    comando = "./aplicar_patches_git_nfe.sh" + (" --cronograma" if a.modo == "cronograma" else "")
     pagina = f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
@@ -1086,7 +1189,7 @@ def main():
 {erro}
 {conteudo}
 {html_terminal(linhas)}
-<p class="rodape">Relatório gerado por aplicar_patches_git_nfse.sh · {esc(os.path.abspath(a.saida))}</p>
+<p class="rodape">Relatório gerado por aplicar_patches_git_nfe.sh · {esc(os.path.abspath(a.saida))}</p>
 </main>
 <script>{JS}</script>
 <script>{js_atualizacao(a.estado_js, a.estado_id, a.em_andamento)}</script>

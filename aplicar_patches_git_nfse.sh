@@ -78,7 +78,7 @@
 # 5. Nos dois modos (com ou sem --cronograma), compara a versão da branch atual com a da
 #    branch anterior (penúltima nfse_XXXX, ex.: nfse_1060 -> nfse_1061) e, se o T3W já
 #    publicou versão mais nova, a da branch atual com essa última versão (ver
-#    diferencas_versoes.py): commits/PRs por área, Notas Técnicas novas ou atualizadas
+#    diferencas_versoes_nfse.py): commits/PRs por área, Notas Técnicas novas ou atualizadas
 #    (versão anterior substituída), pacotes de schemas (XSD) substituídos, dependências
 #    alteradas e possíveis quebras de compatibilidade (classes e métodos públicos
 #    removidos ou alterados). No relatório HTML vira uma seção própria, com tabelas.
@@ -90,8 +90,16 @@
 #    biblioteca (LOCAL_JAVA_VERSION), mais antigo que o desta máquina ou com versão mais
 #    nova publicada do Amazon Corretto.
 #
+#    E o Maven (ver maven_projetos.py): versão desta máquina (e o Java que ela usa) contra a
+#    última publicada; Maven mínimo da branch anterior, da atual e da próxima atualização
+#    (última versão da T3W), dizendo se o Maven desta máquina vai precisar ser
+#    atualizado; plugins da biblioteca e o que mudou entre as versões; e, em cada projeto
+#    que usa a biblioteca (e seus módulos), o Java de compilação, a versão da biblioteca e
+#    se ela está no ~/.m2 compilada para um Java compatível, o Maven Wrapper e os plugins,
+#    avisando o que impede a compilação.
+#
 # 6. Gera um relatório HTML com tudo o que foi exibido e abre no navegador, com
-#    botões para exportar em PDF (ver relatorio_html.py). Abre já antes da primeira
+#    botões para exportar em PDF (ver relatorio_html_nfse.py). Abre já antes da primeira
 #    pergunta (ex.: "Deseja criar a branch...?") com o que foi levantado até ali, e a
 #    aba se atualiza sozinha a cada pergunta e no fim da execução.
 #    Os relatórios ficam em RELATORIO_DIR (ignorado pelo git).
@@ -123,9 +131,16 @@ LOCAL_TEST_SKIP="true"
 # biblioteca. Preencha só para fixar a lista (caminhos completos), ignorando a busca.
 PROJETOS_DIRS=()
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+# Raiz do fork: o repositório git de onde o script é executado (o script pode ficar em outra pasta)
+FORK_DIR="$(git rev-parse --show-toplevel 2> /dev/null)" || FORK_DIR=""
+FORK_DIR="$(cd "${FORK_DIR:-.}" && pwd)"
 # Pasta onde procurar os projetos: por padrão, a pasta onde está o fork (a pasta-pai dele)
-PROJETOS_BASE_DIR="${PROJETOS_BASE_DIR:-$(dirname "${SCRIPT_DIR}")}"
+PROJETOS_BASE_DIR="${PROJETOS_BASE_DIR:-$(dirname "${FORK_DIR}")}"
 NFSE_GROUP_IDS="io.github.t3wv"   # groupId da dependência (artifactId: nfse)
+# Biblioteca deste script: o fork (pasta de onde o script é executado) precisa ter este artifactId
+# no pom.xml. Evita rodar o script da NFS-e no fork da NF-e (e vice-versa) quando os dois ficam juntos.
+BIBLIOTECA_ARTEFATO="nfse"
+UPSTREAM_NOME="T3W"
 # Projeto com módulos (ex.: ipack-git): a dependência fica no pom.xml de um módulo e a versão, nesta
 # propriedade do pom.xml da raiz. Basta a propriedade existir na raiz para o projeto ser reconhecido.
 NFSE_PROPRIEDADE="nfse.version"
@@ -143,10 +158,13 @@ NT_API_URLS=(
 )
 NT_MESES=12                                  # Notas Técnicas publicadas nos últimos N meses
 
+# Arquivos auxiliares, na mesma pasta deste script: os terminados em _nfse.py são só deste script;
+# java_servidores.py e maven_projetos.py são compartilhados com o aplicar_patches_git_nfe.sh (os dois
+# scripts podem ficar na mesma pasta).
 # Relatório HTML da execução (ver start_relatorio/mostrar_relatorio_parcial/finish_relatorio)
 RELATORIO_DIR="${SCRIPT_DIR}/relatorios"
-RELATORIO_GERADOR="${SCRIPT_DIR}/relatorio_html.py"
-DIFERENCAS_GERADOR="${SCRIPT_DIR}/diferencas_versoes.py"   # diferenças entre versões (show_diferencas_versoes)
+RELATORIO_GERADOR="${SCRIPT_DIR}/relatorio_html_nfse.py"
+DIFERENCAS_GERADOR="${SCRIPT_DIR}/diferencas_versoes_nfse.py"   # diferenças entre versões (show_diferencas_versoes)
 
 # Servidores cujo Java é verificado (show_java_servidores): raiz do disco C: de cada um, montada
 # como pasta de rede. macOS: /Volumes/IP (Finder > Ir > Conectar ao servidor: smb://IP/c$);
@@ -157,6 +175,7 @@ SERVIDORES_JAVA_DIRS=(
     "/Volumes/186.250.136.213"
 )
 JAVA_GERADOR="${SCRIPT_DIR}/java_servidores.py"
+MAVEN_GERADOR="${SCRIPT_DIR}/maven_projetos.py"   # Maven da máquina, da biblioteca e dos projetos (show_maven_projetos)
 RELATORIO_ABRIR="${RELATORIO_ABRIR:-1}"         # 1 = abre o relatório no navegador
 
 # Preenchido durante a execução com os projetos efetivamente preparados
@@ -222,10 +241,11 @@ start_relatorio() {
     RELATORIO_JSON="${RELATORIO_TMP}/cronograma.json"
     RELATORIO_DIFERENCAS="${RELATORIO_TMP}/diferencas.json"
     RELATORIO_JAVA="${RELATORIO_TMP}/java.json"
+    RELATORIO_MAVEN="${RELATORIO_TMP}/maven.json"
     mkdir -p "${RELATORIO_DIR}"
     # Mesmo arquivo do início ao fim: a aba aberta antes das perguntas se atualiza sozinha
     RELATORIO_ARQUIVO="${RELATORIO_DIR}/relatorio_${MODO}_$(date +%Y%m%d_%H%M%S).html"
-    # Arquivo de estado que a página consulta para saber que o relatório mudou (ver relatorio_html.py)
+    # Arquivo de estado que a página consulta para saber que o relatório mudou (ver relatorio_html_nfse.py)
     RELATORIO_ESTADO="${RELATORIO_DIR}/.$(basename "${RELATORIO_ARQUIVO}" .html).estado.js"
     RELATORIO_VERSAO=0
     RELATORIO_ABERTO=0
@@ -253,7 +273,7 @@ gerar_relatorio() {
     local OPCOES=()
     [[ "${FASE}" == "andamento" ]] && OPCOES+=(--em-andamento)
     rodar_python "${RELATORIO_GERADOR}" --modo "${MODO}" --log "${RELATORIO_LOG}" \
-        --json "${RELATORIO_JSON}" --diferencas "${RELATORIO_DIFERENCAS}" --java "${RELATORIO_JAVA}" --saida "${RELATORIO_ARQUIVO}" --codigo-saida "${RC}" \
+        --json "${RELATORIO_JSON}" --diferencas "${RELATORIO_DIFERENCAS}" --java "${RELATORIO_JAVA}" --maven "${RELATORIO_MAVEN}" --saida "${RELATORIO_ARQUIVO}" --codigo-saida "${RC}" \
         --estado-js "$(basename "${RELATORIO_ESTADO}")" --estado-id "${ID}" ${OPCOES[@]+"${OPCOES[@]}"} || return 1
     # Só depois do HTML pronto: a página aberta vê o estado novo e recarrega
     echo "window.__relatorioEstado = \"${ID}\";" > "${RELATORIO_ESTADO}"
@@ -404,7 +424,7 @@ check_java8_compile() {
     # O Maven repete os erros no resumo final: mostra cada um uma vez, sem o caminho completo
     QTD=$(grep -E '^\[ERROR\].*\.java:\[' "${LOG_MVN}" | sort -u | wc -l | tr -d ' ')
     if [[ "${QTD}" -gt 0 ]]; then
-        grep -E '^\[ERROR\].*\.java:\[' "${LOG_MVN}" | awk '!v[$0]++' | sed "s|${SCRIPT_DIR}/||; s/^/    /" | head -n 60
+        grep -E '^\[ERROR\].*\.java:\[' "${LOG_MVN}" | awk '!v[$0]++' | sed "s|${FORK_DIR}/||; s/^/    /" | head -n 60
         [[ "${QTD}" -gt 60 ]] && echo "    ... e mais $((QTD - 60)) erro(s)."
     else
         grep '^\[ERROR\]' "${LOG_MVN}" | head -n 20 | sed 's/^/    /'
@@ -543,7 +563,7 @@ descobrir_projetos() {
     MAIOR_NOVA="${LATEST_TAG%%.*}"
     for DIR in ${CANDIDATOS[@]+"${CANDIDATOS[@]}"}; do
         [[ -e "${DIR}/.git" && -f "${DIR}/pom.xml" ]] || continue
-        [[ "$(cd "${DIR}" && pwd)" == "${SCRIPT_DIR}" ]] && continue
+        [[ "$(cd "${DIR}" && pwd)" == "${FORK_DIR}" ]] && continue
         INFO=$(ler_dependencia_nfse "${DIR}/pom.xml")
         [[ -n "${INFO}" ]] || continue
         PROP="${INFO%%"${TAB}"*}"
@@ -1008,14 +1028,14 @@ ask_to_update() {
 maior_versao() { printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n1; }
 
 show_diferencas_versoes() {
-    # Compara (ver diferencas_versoes.py):
+    # Compara (ver diferencas_versoes_nfse.py):
     #  1. a versão da branch anterior com a da branch atual. Versão de uma branch = última
     #     tag vX.Y.Z contida nela; branch anterior = a branch nfse_XXXX (local ou do fork no
     #     GitHub) com a maior versão abaixo da atual. Sem branch anterior: a tag anterior;
     #  2. se o T3W já publicou versão mais nova: a versão da branch atual com a última.
     # Usa as tags baixadas no fetch inicial; sem python, só avisa.
     if ! tem_python || [[ ! -f "${DIFERENCAS_GERADOR}" ]]; then
-        echo -e "  - ${COLOR_YELLOW}python 3.8+ ou diferencas_versoes.py não encontrado: sem a comparação entre versões.${COLOR_RESET}"
+        echo -e "  - ${COLOR_YELLOW}python 3.8+ ou diferencas_versoes_nfse.py não encontrado: sem a comparação entre versões.${COLOR_RESET}"
         return 0
     fi
     local BRANCH ATUAL ANTERIOR="" BRANCH_ANT="" ULTIMA B T PARES=()
@@ -1045,6 +1065,8 @@ show_diferencas_versoes() {
     fi
     VERSAO_ATUAL="${ATUAL}"
     VERSAO_ANTERIOR="${ANTERIOR}"
+    VERSAO_ULTIMA="${ULTIMA}"
+    BRANCH_ANTERIOR="${BRANCH_ANT}"
     [[ ${#PARES[@]} -gt 0 ]] || return 0
     rodar_python "${DIFERENCAS_GERADOR}" --json "${RELATORIO_DIFERENCAS:-}" "${PARES[@]}" || \
         echo -e "  - ${COLOR_YELLOW}Não foi possível comparar as versões.${COLOR_RESET}"
@@ -1060,9 +1082,31 @@ show_java_servidores() {
     [[ -n "${VERSAO_ATUAL:-}" ]] && OPCOES+=(--tag "${VERSAO_ATUAL}")
     [[ -n "${VERSAO_ANTERIOR:-}" ]] && OPCOES+=(--tag-anterior "${VERSAO_ANTERIOR}")
     for S in ${SERVIDORES_JAVA_DIRS[@]+"${SERVIDORES_JAVA_DIRS[@]}"}; do OPCOES+=(--servidor "${S}"); done
+    OPCOES+=(--artefato "${BIBLIOTECA_ARTEFATO}")
     [[ ${#SERVIDORES_JAVA_DIRS[@]} -gt 0 ]] && echo "Lendo as versões do Java nos servidores (pastas de rede; pode levar alguns segundos)..."
     rodar_python "${JAVA_GERADOR}" --json "${RELATORIO_JAVA:-}" "${OPCOES[@]}" || \
         echo -e "  - ${COLOR_YELLOW}Não foi possível verificar as versões do Java.${COLOR_RESET}"
+    echo ""
+}
+
+show_maven_projetos() {
+    # Maven: versão desta máquina e última publicada; Maven mínimo da branch anterior, da atual e da
+    # próxima atualização (última versão do upstream); plugins da biblioteca; em cada projeto que usa
+    # a biblioteca (e seus módulos): Java de compilação, versão da biblioteca e se ela está no ~/.m2
+    # compilada para o Java certo, Maven Wrapper e plugins. Só leitura (ver maven_projetos.py).
+    tem_python && [[ -f "${MAVEN_GERADOR}" ]] || return 0
+    local OPCOES=(--java-fork "${LOCAL_JAVA_VERSION%%.*}") I
+    [[ "${LOCAL_JAVA_VERSION}" == 1.* ]] && OPCOES=(--java-fork "${LOCAL_JAVA_VERSION#1.}")
+    [[ -n "${VERSAO_ATUAL:-}" ]] && OPCOES+=(--tag "${VERSAO_ATUAL}")
+    [[ -n "${VERSAO_ANTERIOR:-}" ]] && OPCOES+=(--tag-anterior "${VERSAO_ANTERIOR}")
+    [[ -n "${VERSAO_ULTIMA:-}" ]] && OPCOES+=(--tag-ultima "${VERSAO_ULTIMA}")
+    [[ -n "${BRANCH_ANTERIOR:-}" ]] && OPCOES+=(--branch-anterior "${BRANCH_ANTERIOR}")
+    OPCOES+=(--branch "$(git rev-parse --abbrev-ref HEAD)")
+    OPCOES+=(--artefato "${BIBLIOTECA_ARTEFATO}" --grupos "$(echo ${NFSE_GROUP_IDS} | tr ' ' ',')" --upstream "${UPSTREAM_NOME}")
+    descobrir_projetos
+    for I in ${PROJ_DIR[@]+"${!PROJ_DIR[@]}"}; do OPCOES+=(--projeto "${PROJ_DIR[$I]}"); done
+    rodar_python "${MAVEN_GERADOR}" --json "${RELATORIO_MAVEN:-}" "${OPCOES[@]}" || \
+        echo -e "  - ${COLOR_YELLOW}Não foi possível verificar o Maven.${COLOR_RESET}"
     echo ""
 }
 
@@ -1109,7 +1153,7 @@ AZUL, VERDE, AMARELO, VERMELHO, CINZA, RESET = ("\033[0;34m", "\033[0;32m", "\03
                                                 "\033[0;31m", "\033[0;90m", "\033[0m")
 hoje = datetime.date.today()
 COR_NOME = {VERDE: "ok", AMARELO: "aviso", VERMELHO: "erro"}
-# Mesmos dados da saída do terminal, estruturados para o relatório HTML (ver relatorio_html.py)
+# Mesmos dados da saída do terminal, estruturados para o relatório HTML (ver relatorio_html_nfse.py)
 dados = {"gerado_em": datetime.datetime.now().isoformat(timespec="seconds"), "ano": hoje.year,
          "nt_url": nt_url, "crono_url": crono_url, "filtro": filtro, "meses": meses,
          "nts": [], "eventos": [], "avisos": []}
@@ -1497,6 +1541,14 @@ for ARG in "$@"; do
            exit 1 ;;
     esac
 done
+# Só roda no fork da biblioteca certa (o script pode estar numa pasta junto com o da outra biblioteca)
+ARTEFATO_FORK=$(awk '/<parent>/{p=1} /<\/parent>/{p=0; next} !p && match($0, /<artifactId>[^<]*<\/artifactId>/) {
+    print substr($0, RSTART + 12, RLENGTH - 25); exit }' "${FORK_DIR}/pom.xml" 2> /dev/null || true)
+if [[ "${ARTEFATO_FORK}" != "${BIBLIOTECA_ARTEFATO}" ]]; then
+    echo -e "${COLOR_RED}Este script é do fork da biblioteca '${BIBLIOTECA_ARTEFATO}', mas a pasta atual (${FORK_DIR}) é de '${ARTEFATO_FORK:-sem pom.xml}'.${COLOR_RESET}"
+    echo "Rode-o na raiz do fork certo (ou use o script da outra biblioteca). Nada foi alterado."
+    exit 1
+fi
 [[ "${SEM_RELATORIO}" == "1" ]] || start_relatorio
 
 echo -e "${COLOR_BLUE}===================================================================${COLOR_RESET}"
@@ -1522,6 +1574,7 @@ echo ""
 # --- Diferenças entre a versão anterior e a atual, e versões do Java (nos dois modos) ---
 show_diferencas_versoes
 show_java_servidores
+show_maven_projetos
 
 # --- Cronograma da Reforma Tributária e Notas Técnicas ---
 # Só com --cronograma; a execução normal (sem argumentos) não faz esse levantamento
